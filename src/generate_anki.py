@@ -6,8 +6,8 @@ Usage:
     uv run python src/generate_anki.py
 
 Requires:
-    data/Nuovo Vocabolario di Base - Main.csv   (source word list)
-    data/translations.json                       (translations keyed by Row number)
+    data/nuovo_vocabolatio_di_base-New_ID.csv    (source word list)
+    data/translations_new_id.json                (translations keyed by New_ID)
 
 Output:
     italian_vocabulary.apkg
@@ -23,8 +23,8 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 
-CSV_PATH = os.path.join(ROOT, "data", "Nuovo Vocabolario di Base - Main.csv")
-TRANS_PATH = os.path.join(ROOT, "data", "translations.json")
+CSV_PATH = os.path.join(ROOT, "data", "nuovo_vocabolatio_di_base-New_ID.csv")
+TRANS_PATH = os.path.join(ROOT, "data", "translations_new_id.json")
 OUTPUT = os.path.join(ROOT, "italian_vocabulary.apkg")
 
 # Stable IDs — do not change once the deck has been imported into Anki
@@ -96,6 +96,26 @@ hr {
 .tier-alta-disp    { color: #888;    font-style: italic; }
 .dict-link { color: #aaa; text-decoration: none; }
 .dict-link:hover { text-decoration: underline; }
+.footer-links {
+    display: flex;
+    gap: 12px;
+}
+.example {
+    margin: 14px 0;
+    padding: 10px;
+    background: #f5f5f0;
+    border-radius: 8px;
+    font-size: 0.9em;
+}
+.example-it {
+    font-style: italic;
+    color: #333;
+    margin-bottom: 4px;
+}
+.example-en {
+    color: #666;
+    font-size: 0.85em;
+}
 """
 
 # ---------------------------------------------------------------------------
@@ -113,6 +133,9 @@ ITALIAN_MODEL = genanki.Model(
         {"name": "Tier"},
         {"name": "TierClass"},  # CSS class name for tier colour
         {"name": "DictionaryLink"},
+        {"name": "WordReferenceLink"},
+        {"name": "Example"},
+        {"name": "ExampleTranslation"},
     ],
     templates=[
         {
@@ -129,9 +152,18 @@ ITALIAN_MODEL = genanki.Model(
                     <hr>
                     <div class="translation">{{English}}</div>
                     {{#ExtraInfo}}<div class="badges">{{ExtraInfo}}</div>{{/ExtraInfo}}
+                    {{#Example}}
+                    <div class="example">
+                        <div class="example-it">{{Example}}</div>
+                        <div class="example-en">{{ExampleTranslation}}</div>
+                    </div>
+                    {{/Example}}
                     <div class="footer">
                         <span class="{{TierClass}}">{{Tier}}</span>
-                        {{#DictionaryLink}}<a class="dict-link" href="{{DictionaryLink}}">Dictionary ↗</a>{{/DictionaryLink}}
+                        <div class="footer-links">
+                            {{#DictionaryLink}}<a class="dict-link" href="{{DictionaryLink}}">Dictionary ↗</a>{{/DictionaryLink}}
+                            {{#WordReferenceLink}}<a class="dict-link" href="{{WordReferenceLink}}">WordRef ↗</a>{{/WordReferenceLink}}
+                        </div>
                     </div>
                 </div>""",
         }
@@ -264,7 +296,7 @@ def main() -> None:
 
     if os.path.exists(TRANS_PATH):
         with open(TRANS_PATH, encoding="utf-8") as f:
-            translations: dict[str, str] = json.load(f)
+            translations: dict[str, str | dict] = json.load(f)
     else:
         translations = {}
 
@@ -283,8 +315,19 @@ def main() -> None:
     skipped = 0
 
     for _, row in df.iterrows():
-        row_key = str(int(row["Row"]))
-        english = translations.get(row_key, "")
+        row_key = str(int(row["New_ID"]))
+        entry = translations.get(row_key, "")
+
+        # Support both flat string (legacy) and structured dict formats
+        if isinstance(entry, dict):
+            english = entry.get("english", "")
+            example_it = entry.get("example_it", "")
+            example_en = entry.get("example_en", "")
+        else:
+            english = entry
+            example_it = ""
+            example_en = ""
+
         if not english:
             skipped += 1
             continue
@@ -298,6 +341,9 @@ def main() -> None:
             if fn:
                 tags.append(fn)
 
+        word_for_url = row["Parola"].lower().strip()
+        wordref_url = f"https://www.wordreference.com/iten/{word_for_url}"
+
         deck.add_note(
             genanki.Note(
                 model=ITALIAN_MODEL,
@@ -310,6 +356,9 @@ def main() -> None:
                     row["Tipo"],
                     tier_class(row["Tipo"]),
                     row["Dizionario"],
+                    wordref_url,
+                    example_it,
+                    example_en,
                 ],
                 tags=tags,
             )

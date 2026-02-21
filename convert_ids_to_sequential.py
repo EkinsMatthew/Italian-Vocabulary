@@ -2,10 +2,11 @@ import pandas as pd
 import json
 from pathlib import Path
 
+DEPRECATED = Path("./_deprecated")
 DATA = Path("./data")
 
 # Load the original data
-words = pd.read_csv(DATA / "Nuovo Vocabolario di Base - Main.csv", dtype="string")
+words = pd.read_csv(DEPRECATED / "Nuovo Vocabolario di Base - Main.csv", dtype="string")
 
 # Do some conversions and add a new ID column
 words = (
@@ -24,7 +25,7 @@ words = (
 )
 
 # Bring in the old translations
-with open(Path("data/translations.json"), "r") as f:
+with open(Path(DEPRECATED / "translations.json"), "r") as f:
     translations = json.load(f)
 
 # Get a dict of old id to new id
