@@ -23,14 +23,14 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 
-CSV_PATH   = os.path.join(ROOT, "data", "Nuovo Vocabolario di Base - Main.csv")
+CSV_PATH = os.path.join(ROOT, "data", "Nuovo Vocabolario di Base - Main.csv")
 TRANS_PATH = os.path.join(ROOT, "data", "translations.json")
-OUTPUT     = os.path.join(ROOT, "italian_vocabulary.apkg")
+OUTPUT = os.path.join(ROOT, "italian_vocabulary.apkg")
 
 # Stable IDs — do not change once the deck has been imported into Anki
-MODEL_ID     = 1607392319
+MODEL_ID = 1607392319
 REF_MODEL_ID = 1607392320
-DECK_ID      = 2059400110
+DECK_ID = 2059400110
 
 # ---------------------------------------------------------------------------
 # CSS
@@ -109,31 +109,31 @@ ITALIAN_MODEL = genanki.Model(
         {"name": "Italian"},
         {"name": "English"},
         {"name": "PartOfSpeech"},
-        {"name": "ExtraInfo"},    # pre-rendered HTML badge spans
+        {"name": "ExtraInfo"},  # pre-rendered HTML badge spans
         {"name": "Tier"},
-        {"name": "TierClass"},   # CSS class name for tier colour
+        {"name": "TierClass"},  # CSS class name for tier colour
         {"name": "DictionaryLink"},
     ],
     templates=[
         {
             "name": "Italian → English",
             "qfmt": """\
-<div class="card">
-  <div class="word">{{Italian}}</div>
-  <div class="pos">{{PartOfSpeech}}</div>
-</div>""",
+                <div class="card">
+                    <div class="word">{{Italian}}</div>
+                    <div class="pos">{{PartOfSpeech}}</div>
+                </div>""",
             "afmt": """\
-<div class="card">
-  <div class="word">{{Italian}}</div>
-  <div class="pos">{{PartOfSpeech}}</div>
-  <hr>
-  <div class="translation">{{English}}</div>
-  {{#ExtraInfo}}<div class="badges">{{ExtraInfo}}</div>{{/ExtraInfo}}
-  <div class="footer">
-    <span class="{{TierClass}}">{{Tier}}</span>
-    {{#DictionaryLink}}<a class="dict-link" href="{{DictionaryLink}}">Dictionary ↗</a>{{/DictionaryLink}}
-  </div>
-</div>""",
+                <div class="card">
+                    <div class="word">{{Italian}}</div>
+                    <div class="pos">{{PartOfSpeech}}</div>
+                    <hr>
+                    <div class="translation">{{English}}</div>
+                    {{#ExtraInfo}}<div class="badges">{{ExtraInfo}}</div>{{/ExtraInfo}}
+                    <div class="footer">
+                        <span class="{{TierClass}}">{{Tier}}</span>
+                        {{#DictionaryLink}}<a class="dict-link" href="{{DictionaryLink}}">Dictionary ↗</a>{{/DictionaryLink}}
+                    </div>
+                </div>""",
         }
     ],
     css=CARD_CSS,
@@ -202,6 +202,7 @@ REFERENCE_BACK = """
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def make_extra_info_html(row: pd.Series) -> str:
     """Build ExtraInfo as a string of HTML badge <span> elements."""
     parts = []
@@ -218,16 +219,16 @@ def make_extra_info_html(row: pd.Series) -> str:
 
 def tier_class(tier: str) -> str:
     return {
-        "Fondamentale":       "tier-fondamentale",
-        "Alto Uso":           "tier-alto-uso",
+        "Fondamentale": "tier-fondamentale",
+        "Alto Uso": "tier-alto-uso",
         "Alta Disponibilità": "tier-alta-disp",
     }.get(tier, "")
 
 
 def tier_tag(tier: str) -> str:
     return {
-        "Fondamentale":       "tier::fondamentale",
-        "Alto Uso":           "tier::alto_uso",
+        "Fondamentale": "tier::fondamentale",
+        "Alto Uso": "tier::alto_uso",
         "Alta Disponibilità": "tier::alta_disponibilita",
     }.get(tier, "")
 
@@ -257,6 +258,7 @@ def group_tag(group: str) -> str:
 # Main
 # ---------------------------------------------------------------------------
 
+
 def main() -> None:
     df = pd.read_csv(CSV_PATH, encoding="utf-8", keep_default_na=False)
 
@@ -269,11 +271,13 @@ def main() -> None:
     deck = genanki.Deck(DECK_ID, "Italian Vocabulary :: Nuovo Vocabolario di Base")
 
     # Reference card (pinned at top via sort field ordering)
-    deck.add_note(genanki.Note(
-        model=REF_MODEL,
-        fields=["Abbreviation Reference", REFERENCE_BACK],
-        tags=["reference"],
-    ))
+    deck.add_note(
+        genanki.Note(
+            model=REF_MODEL,
+            fields=["Abbreviation Reference", REFERENCE_BACK],
+            tags=["reference"],
+        )
+    )
 
     written = 0
     skipped = 0
@@ -286,24 +290,30 @@ def main() -> None:
             continue
 
         tags = []
-        for fn in (tier_tag(row["Tipo"]), pos_tag(row["Parti del discorso"]), group_tag(row["Group"])):
+        for fn in (
+            tier_tag(row["Tipo"]),
+            pos_tag(row["Parti del discorso"]),
+            group_tag(row["Group"]),
+        ):
             if fn:
                 tags.append(fn)
 
-        deck.add_note(genanki.Note(
-            model=ITALIAN_MODEL,
-            guid=genanki.guid_for(row_key),  # stable unique ID per row
-            fields=[
-                row["Parola"],
-                english,
-                row["Parti del discorso"],
-                make_extra_info_html(row),
-                row["Tipo"],
-                tier_class(row["Tipo"]),
-                row["Dizionario"],
-            ],
-            tags=tags,
-        ))
+        deck.add_note(
+            genanki.Note(
+                model=ITALIAN_MODEL,
+                guid=genanki.guid_for(row_key),  # stable unique ID per row
+                fields=[
+                    row["Parola"],
+                    english,
+                    row["Parti del discorso"],
+                    make_extra_info_html(row),
+                    row["Tipo"],
+                    tier_class(row["Tipo"]),
+                    row["Dizionario"],
+                ],
+                tags=tags,
+            )
+        )
         written += 1
 
     genanki.Package(deck).write_to_file(OUTPUT)
