@@ -1,0 +1,251 @@
+{
+  "_comment": "Homograph split decisions. 'splits' creates new rows replacing the original. 'narrow' just changes the POS of the existing row.",
+
+  "240": {
+    "word": "capitale",
+    "original_pos": "agg., s.m., s.f.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "capital, main, primary"},
+      {"pos": "s.m.", "english": "capital (money, funds, assets)"},
+      {"pos": "s.f.", "english": "capital city"}
+    ]
+  },
+  "687": {
+    "word": "finale",
+    "original_pos": "agg., s.m., s.f.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "final, last"},
+      {"pos": "s.m.", "english": "finale, ending"},
+      {"pos": "s.f.", "english": "final (match, race, competition)"}
+    ]
+  },
+
+  "667": {
+    "word": "femminile",
+    "original_pos": "agg., s.m., s.f.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "feminine, female"},
+      {"pos": "s.m.", "english": "feminine (grammatical gender)"}
+    ]
+  },
+  "1057": {
+    "word": "mobile",
+    "original_pos": "agg., s.m., s.f.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "mobile, movable"},
+      {"pos": "s.m.", "english": "piece of furniture"}
+    ]
+  },
+
+  "363": {
+    "word": "comune",
+    "original_pos": "agg., s.m., s.f.",
+    "action": "narrow",
+    "new_pos": "agg.",
+    "english": "common, shared; ordinary",
+    "note": "s.m. (municipality) already exists as Sig=2"
+  },
+  "1269": {
+    "word": "personale",
+    "original_pos": "agg., s.m., s.f.",
+    "action": "narrow",
+    "new_pos": "agg.",
+    "english": "personal, private",
+    "note": "s.m. (staff/personnel) already exists as Sig=2"
+  },
+
+  "708": {
+    "word": "fonte",
+    "original_pos": "s.f., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "s.f.", "english": "source; spring, fountain"},
+      {"pos": "s.m.", "english": "baptismal font"}
+    ]
+  },
+  "729": {
+    "word": "fronte",
+    "original_pos": "s.f., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "s.f.", "english": "forehead; brow"},
+      {"pos": "s.m.", "english": "front (military, weather, political)"}
+    ]
+  },
+
+  "32": {
+    "word": "aereo",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "aerial, air (adjective)"},
+      {"pos": "s.m.", "english": "airplane, aircraft"}
+    ]
+  },
+  "141": {
+    "word": "attivo",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "active"},
+      {"pos": "s.m.", "english": "asset (financial)"}
+    ]
+  },
+  "700": {
+    "word": "fisico",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "physical"},
+      {"pos": "s.m.", "english": "physicist; physique, build"}
+    ]
+  },
+  "758": {
+    "word": "giallo",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "yellow"},
+      {"pos": "s.m.", "english": "thriller, mystery (genre)"}
+    ]
+  },
+  "814": {
+    "word": "immobile",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "still, motionless, immovable"},
+      {"pos": "s.m.", "english": "property, real estate"}
+    ]
+  },
+  "828": {
+    "word": "improvviso",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "sudden, unexpected"},
+      {"pos": "s.m.", "english": "improvisation, impromptu (music)"}
+    ]
+  },
+  "850": {
+    "word": "infinito",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "infinite, endless, boundless"},
+      {"pos": "s.m.", "english": "infinity; infinitive (grammar)"}
+    ]
+  },
+  "878": {
+    "word": "intero",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "entire, whole, complete"},
+      {"pos": "s.m.", "english": "integer (mathematics)"}
+    ]
+  },
+  "920": {
+    "word": "legale",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "legal, lawful"},
+      {"pos": "s.m.", "english": "lawyer, attorney"}
+    ]
+  },
+  "1145": {
+    "word": "obiettivo",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "objective, impartial"},
+      {"pos": "s.m.", "english": "goal, target; lens (camera/optical)"}
+    ]
+  },
+  "1178": {
+    "word": "orario",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "hourly, time-related"},
+      {"pos": "s.m.", "english": "schedule, timetable"}
+    ]
+  },
+  "1229": {
+    "word": "particolare",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "particular, specific, peculiar"},
+      {"pos": "s.m.", "english": "detail, particular"}
+    ]
+  },
+  "1286": {
+    "word": "piatto",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "flat"},
+      {"pos": "s.m.", "english": "plate, dish; course (of a meal)"}
+    ]
+  },
+  "1407": {
+    "word": "quadro",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "square"},
+      {"pos": "s.m.", "english": "painting, picture; framework, overview"}
+    ]
+  },
+  "1431": {
+    "word": "quotidiano",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "daily, everyday"},
+      {"pos": "s.m.", "english": "daily newspaper"}
+    ]
+  },
+  "1445": {
+    "word": "rapido",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "rapid, fast, quick"},
+      {"pos": "s.m.", "english": "express train"}
+    ]
+  },
+  "1675": {
+    "word": "sinistro",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "left; sinister, ominous"},
+      {"pos": "s.m.", "english": "accident; insurance claim"}
+    ]
+  },
+  "1926": {
+    "word": "utile",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "useful, helpful"},
+      {"pos": "s.m.", "english": "profit, benefit, gain"}
+    ]
+  },
+  "1946": {
+    "word": "verbale",
+    "original_pos": "agg., s.m.",
+    "action": "split",
+    "splits": [
+      {"pos": "agg.", "english": "verbal, oral"},
+      {"pos": "s.m.", "english": "minutes (of a meeting); official report"}
+    ]
+  }
+}
