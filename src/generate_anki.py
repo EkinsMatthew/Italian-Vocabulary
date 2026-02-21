@@ -1,588 +1,317 @@
 #!/usr/bin/env python3
 """
-Generate an Anki-importable TSV file for Italian vocabulary study.
-Batch 1: ~500 high-frequency Italian lemmas with English translations,
-part of speech, and irregular forms where applicable.
+Generate an Anki .apkg deck from the Nuovo Vocabolario di Base CSV.
 
-Output format (tab-separated):
-Italian | English | Part of Speech | Irregular Forms | Frequency Rank
+Usage:
+    uv run python src/generate_anki.py
+
+Requires:
+    data/Nuovo Vocabolario di Base - Main.csv   (source word list)
+    data/translations.json                       (translations keyed by Row number)
+
+Output:
+    italian_vocabulary.apkg
 """
 
-import csv
+import json
 import os
+import re
 
-# Each entry: (italian, english, pos, irregular_forms)
-# pos: v = verb, n = noun, adj = adjective, adv = adverb, prep = preposition,
-#       conj = conjunction, pron = pronoun, art = article, det = determiner,
-#       interj = interjection, num = numeral
+import genanki
+import pandas as pd
 
-# Ordered roughly by frequency. For an intermediate learner, we skip the most
-# trivial function words (il, di, che, e, a, etc.) and start mixing in the
-# high-utility content words early, but we do include key function words since
-# they belong in any frequency list.
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..")
 
-words = [
-    # --- Top function words & essentials (1-50) ---
-    ("essere", "to be", "v", "sono, sei, è, siamo, siete, sono; ero; fui, fosti, fu; stato; sarò"),
-    ("avere", "to have", "v", "ho, hai, ha, abbiamo, avete, hanno; ebbi, avesti, ebbe; avuto; avrò"),
-    ("non", "not", "adv", ""),
-    ("di", "of, from", "prep", ""),
-    ("che", "that, which, what", "conj/pron", ""),
-    ("il", "the (m. sg.)", "art", "lo, la, i, gli, le, l'"),
-    ("un", "a, an (m.)", "art", "uno, una, un'"),
-    ("e", "and", "conj", "ed (before vowels)"),
-    ("a", "to, at", "prep", ""),
-    ("in", "in, into", "prep", ""),
-    ("per", "for, in order to", "prep", ""),
-    ("con", "with", "prep", ""),
-    ("su", "on, upon, about", "prep", ""),
-    ("da", "from, by, since", "prep", ""),
-    ("io", "I", "pron", "me, mi"),
-    ("tu", "you (informal sg.)", "pron", "te, ti"),
-    ("lui", "he, him", "pron", ""),
-    ("lei", "she, her; You (formal)", "pron", ""),
-    ("noi", "we, us", "pron", "ci"),
-    ("voi", "you (pl.)", "pron", "vi"),
-    ("loro", "they, them", "pron", ""),
-    ("questo", "this", "det/pron", "questa, questi, queste"),
-    ("quello", "that", "det/pron", "quella, quelli, quelle; quel, quell', quegli"),
-    ("tutto", "all, everything", "det/pron", "tutta, tutti, tutte"),
-    ("fare", "to do, to make", "v", "faccio, fai, fa, facciamo; feci, facesti, fece; fatto; farò"),
-    ("potere", "to be able to, can", "v", "posso, puoi, può, possiamo; potei/potetti; potuto; potrò"),
-    ("dire", "to say, to tell", "v", "dico, dici, dice, diciamo, dite, dicono; dissi; detto; dirò"),
-    ("andare", "to go", "v", "vado, vai, va, andiamo, andate, vanno; andai; andato; andrò"),
-    ("volere", "to want", "v", "voglio, vuoi, vuole, vogliamo, volete, vogliono; volli; voluto; vorrò"),
-    ("venire", "to come", "v", "vengo, vieni, viene, veniamo, vengono; venni; venuto; verrò"),
-    ("dovere", "to have to, must", "v", "devo, devi, deve, dobbiamo, devono; dovetti; dovuto; dovrò"),
-    ("dare", "to give", "v", "do, dai, dà, diamo, date, danno; diedi/detti; dato; darò"),
-    ("stare", "to stay, to be (condition)", "v", "sto, stai, sta, stiamo, stanno; stetti; stato; starò"),
-    ("sapere", "to know (facts), to know how", "v", "so, sai, sa, sappiamo, sanno; seppi; saputo; saprò"),
-    ("vedere", "to see", "v", "vedo; vidi; visto/veduto; vedrò"),
-    ("anche", "also, too, even", "adv", ""),
-    ("più", "more, most; plus", "adv", ""),
-    ("molto", "very, much, a lot", "adv/adj", "molta, molti, molte"),
-    ("bene", "well", "adv", "meglio (comparative); benissimo (superlative)"),
-    ("tempo", "time; weather", "n", ""),
-    ("anno", "year", "n", ""),
-    ("uomo", "man", "n", "uomini (pl.)"),
-    ("donna", "woman", "n", ""),
-    ("cosa", "thing; what (in questions)", "n", ""),
-    ("vita", "life", "n", ""),
-    ("giorno", "day", "n", ""),
-    ("mondo", "world", "n", ""),
-    ("casa", "house, home", "n", ""),
-    ("parte", "part", "n", ""),
-    ("paese", "country; village", "n", ""),
-    ("ora", "now; hour", "adv/n", ""),
+CSV_PATH   = os.path.join(ROOT, "data", "Nuovo Vocabolario di Base - Main.csv")
+TRANS_PATH = os.path.join(ROOT, "data", "translations.json")
+OUTPUT     = os.path.join(ROOT, "italian_vocabulary.apkg")
 
-    # --- 51-100: Core verbs, nouns, adjectives ---
-    ("grande", "big, large, great", "adj", "più grande / maggiore (comparative)"),
-    ("nuovo", "new", "adj", "nuova, nuovi, nuove"),
-    ("primo", "first", "adj/n", "prima, primi, prime"),
-    ("ultimo", "last, latest", "adj", "ultima, ultimi, ultime"),
-    ("buono", "good", "adj", "buona; più buono / migliore (comparative); buon (before m. sg. noun)"),
-    ("piccolo", "small, little", "adj", "più piccolo / minore (comparative)"),
-    ("altro", "other, another", "adj/pron", "altra, altri, altre"),
-    ("stesso", "same, self", "adj", "stessa, stessi, stesse"),
-    ("poco", "little, few", "adj/adv", "poca, pochi, poche"),
-    ("solo", "alone; only", "adj/adv", "sola, soli, sole"),
-    ("tanto", "so much, so many", "adj/adv", "tanta, tanti, tante"),
-    ("ogni", "every, each", "det", "invariable"),
-    ("quale", "which, what", "adj/pron", "quali (pl.)"),
-    ("dove", "where", "adv", ""),
-    ("come", "how, like, as", "adv/conj", ""),
-    ("quando", "when", "adv/conj", ""),
-    ("perché", "why; because", "adv/conj", ""),
-    ("ancora", "still, yet, again", "adv", ""),
-    ("sempre", "always", "adv", ""),
-    ("mai", "never, ever", "adv", ""),
-    ("già", "already", "adv", ""),
-    ("qui", "here", "adv", "qua (variant)"),
-    ("così", "so, thus, like this", "adv", ""),
-    ("però", "however, but", "conj", ""),
-    ("se", "if; whether", "conj", ""),
-    ("ma", "but", "conj", ""),
-    ("o", "or", "conj", "oppure (variant)"),
-    ("né", "neither, nor", "conj", ""),
-    ("tra", "between, among, in (time)", "prep", "fra (variant)"),
-    ("dopo", "after", "prep/adv", ""),
-    ("prima", "before", "prep/adv", ""),
-    ("senza", "without", "prep", ""),
-    ("sotto", "under, below", "prep/adv", ""),
-    ("sopra", "above, over", "prep/adv", ""),
-    ("dentro", "inside", "prep/adv", ""),
-    ("fuori", "outside", "prep/adv", ""),
-    ("contro", "against", "prep", ""),
-    ("verso", "toward", "prep", ""),
-    ("durante", "during", "prep", ""),
-    ("lavoro", "work, job", "n", ""),
-    ("mano", "hand", "n", "mani (f. pl. — irregular: f. noun ending in -o)"),
-    ("acqua", "water", "n", ""),
-    ("terra", "earth, land, ground", "n", ""),
-    ("occhio", "eye", "n", "occhi (pl.)"),
-    ("testa", "head", "n", ""),
-    ("parola", "word", "n", ""),
-    ("storia", "history; story", "n", ""),
-    ("modo", "way, manner", "n", ""),
-    ("punto", "point; period/full stop", "n", ""),
-    ("fatto", "fact; deed", "n", ""),
+# Stable IDs — do not change once the deck has been imported into Anki
+MODEL_ID     = 1607392319
+REF_MODEL_ID = 1607392320
+DECK_ID      = 2059400110
 
-    # --- 101-200: More essential content words ---
-    ("pensare", "to think", "v", ""),
-    ("trovare", "to find", "v", ""),
-    ("parlare", "to speak, to talk", "v", ""),
-    ("sentire", "to feel; to hear", "v", ""),
-    ("credere", "to believe", "v", ""),
-    ("prendere", "to take", "v", "presi, prendesti, prese; preso"),
-    ("mettere", "to put, to place", "v", "misi, mettesti, mise; messo"),
-    ("tenere", "to hold, to keep", "v", "tengo, tieni, tiene, tengono; tenni; tenuto; terrò"),
-    ("portare", "to bring; to carry; to wear", "v", ""),
-    ("lasciare", "to leave; to let", "v", ""),
-    ("passare", "to pass; to spend (time)", "v", ""),
-    ("tornare", "to return, to come back", "v", ""),
-    ("rimanere", "to remain, to stay", "v", "rimango, rimani, rimane, rimangono; rimasi; rimasto; rimarrò"),
-    ("capire", "to understand", "v", "capisco, capisci, capisce, capiscono (-isc- pattern)"),
-    ("chiamare", "to call", "v", ""),
-    ("chiedere", "to ask", "v", "chiesi, chiedesti, chiese; chiesto"),
-    ("rispondere", "to answer, to reply", "v", "risposi; risposto"),
-    ("leggere", "to read", "v", "lessi, leggesti, lesse; letto"),
-    ("scrivere", "to write", "v", "scrissi, scrivesti, scrisse; scritto"),
-    ("vivere", "to live", "v", "vissi, vivesti, visse; vissuto; vivrò"),
-    ("morire", "to die", "v", "muoio, muori, muore, muoiono; morto; morirò/morrò"),
-    ("nascere", "to be born", "v", "nacqui, nascesti, nacque; nato"),
-    ("aprire", "to open", "v", "aperto"),
-    ("chiudere", "to close", "v", "chiusi, chiudesti, chiuse; chiuso"),
-    ("perdere", "to lose", "v", "persi/perdei/perdetti; perso/perduto"),
-    ("vincere", "to win", "v", "vinsi, vincesti, vinse; vinto"),
-    ("correre", "to run", "v", "corsi, corresti, corse; corso"),
-    ("cadere", "to fall", "v", "caddi; caduto; cadrò"),
-    ("uscire", "to go out, to exit", "v", "esco, esci, esce, escono"),
-    ("entrare", "to enter", "v", ""),
-    ("dormire", "to sleep", "v", ""),
-    ("mangiare", "to eat", "v", ""),
-    ("bere", "to drink", "v", "bevo, bevi, beve, beviamo, bevete, bevono; bevvi; bevuto; berrò"),
-    ("conoscere", "to know (a person/place), to be familiar with", "v", "conobbi; conosciuto"),
-    ("giocare", "to play (a game)", "v", ""),
-    ("pagare", "to pay", "v", ""),
-    ("cambiare", "to change", "v", ""),
-    ("aiutare", "to help", "v", ""),
-    ("provare", "to try; to feel; to prove", "v", ""),
-    ("aspettare", "to wait (for)", "v", ""),
-    ("guardare", "to look (at), to watch", "v", ""),
-    ("seguire", "to follow", "v", ""),
-    ("ricordare", "to remember; to remind", "v", ""),
-    ("cominciare", "to begin, to start", "v", ""),
-    ("finire", "to finish, to end", "v", "finisco, finisci, finisce, finiscono (-isc- pattern)"),
-    ("continuare", "to continue", "v", ""),
-    ("lavorare", "to work", "v", ""),
-    ("sperare", "to hope", "v", ""),
-    ("amare", "to love", "v", ""),
-    ("piacere", "to be pleasing (to like)", "v", "piaccio, piaci, piace, piacciamo; piacqui; piaciuto"),
-    ("servire", "to serve; to be needed", "v", ""),
-    ("sembrare", "to seem, to appear", "v", ""),
-    ("restare", "to stay, to remain", "v", ""),
-    ("mancare", "to miss; to be lacking", "v", ""),
-    ("scegliere", "to choose", "v", "scelgo, scegli, sceglie, scelgono; scelsi; scelto"),
-    ("decidere", "to decide", "v", "decisi; deciso"),
-    ("comprendere", "to understand; to include", "v", "compresi; compreso"),
-    ("ragazzo", "boy; boyfriend", "n", "ragazza (f.)"),
-    ("bambino", "child, baby", "n", "bambina (f.)"),
-    ("amico", "friend", "n", "amica (f.); amici (m. pl.)"),
-    ("padre", "father", "n", ""),
-    ("madre", "mother", "n", ""),
-    ("figlio", "son; child", "n", "figlia (f.)"),
-    ("fratello", "brother", "n", "sorella (f.: sister)"),
-    ("famiglia", "family", "n", ""),
-    ("nome", "name", "n", ""),
-    ("notte", "night", "n", ""),
-    ("sera", "evening", "n", ""),
-    ("mattina", "morning", "n", ""),
-    ("momento", "moment", "n", ""),
-    ("volta", "time (occurrence); turn", "n", ""),
-    ("fine", "end", "n", ""),
-    ("città", "city", "n", "invariable (pl. = città)"),
-    ("strada", "street, road", "n", ""),
-    ("porta", "door", "n", ""),
-    ("scuola", "school", "n", ""),
-    ("soldi", "money", "n", "usually plural"),
-    ("problema", "problem", "n", "problemi (m. pl. — m. noun ending in -a)"),
-    ("idea", "idea", "n", ""),
-    ("esempio", "example", "n", ""),
-    ("tipo", "type, kind; guy (informal)", "n", ""),
-    ("numero", "number", "n", ""),
-    ("corpo", "body", "n", ""),
-    ("cuore", "heart", "n", ""),
-    ("voce", "voice", "n", ""),
-    ("faccia", "face", "n", "facce (pl.)"),
-    ("luce", "light", "n", ""),
-    ("forza", "strength, force", "n", ""),
-    ("guerra", "war", "n", ""),
-    ("alto", "tall, high", "adj", "alta, alti, alte"),
-    ("lungo", "long", "adj", "lunga, lunghi, lunghe"),
-    ("bello", "beautiful, nice", "adj", "bella; bel, bell', bei, begli, belle (before nouns)"),
-    ("vecchio", "old", "adj", "vecchia, vecchi, vecchie"),
-    ("giovane", "young", "adj/n", "giovani (pl.)"),
-    ("vero", "true, real", "adj", "vera, veri, vere"),
-    ("possibile", "possible", "adj", ""),
-    ("certo", "certain, sure", "adj/adv", "certa, certi, certe"),
-    ("male", "badly; evil", "adv/n", "peggio (comparative)"),
+# ---------------------------------------------------------------------------
+# CSS
+# ---------------------------------------------------------------------------
 
-    # --- 201-300: Expanding vocabulary ---
-    ("produrre", "to produce", "v", "produco; produssi; prodotto; produrrò"),
-    ("ridere", "to laugh", "v", "risi; riso"),
-    ("piangere", "to cry", "v", "piansi; pianto"),
-    ("crescere", "to grow", "v", "crebbi; cresciuto"),
-    ("spiegare", "to explain", "v", ""),
-    ("succedere", "to happen", "v", "successe (p. rem.); successo"),
-    ("muovere", "to move", "v", "mossi; mosso"),
-    ("sedere", "to sit", "v", "siedo/seggo, siedi, siede, siedono/seggono"),
-    ("correre", "to run", "v", "corsi; corso"),
-    ("costruire", "to build", "v", "costruisco (-isc- pattern); costruito"),
-    ("condurre", "to lead, to drive", "v", "conduco; condussi; condotto; condurrò"),
-    ("spendere", "to spend (money)", "v", "spesi; speso"),
-    ("raccogliere", "to collect, to gather", "v", "raccolgo, raccogli; raccolsi; raccolto"),
-    ("rompere", "to break", "v", "ruppi; rotto"),
-    ("smettere", "to stop, to quit", "v", "smisi; smesso"),
-    ("permettere", "to allow, to permit", "v", "permisi; permesso"),
-    ("promettere", "to promise", "v", "promisi; promesso"),
-    ("proteggere", "to protect", "v", "protessi; protetto"),
-    ("spegnere", "to turn off, to extinguish", "v", "spensi; spento"),
-    ("accendere", "to turn on, to light", "v", "accesi; acceso"),
-    ("raggiungere", "to reach, to achieve", "v", "raggiunsi; raggiunto"),
-    ("togliere", "to remove, to take away", "v", "tolgo, togli; tolsi; tolto"),
-    ("proporre", "to propose", "v", "propongo; proposi; proposto; proporrò"),
-    ("trarre", "to draw, to pull", "v", "traggo; trassi; tratto; trarrò"),
-    ("porre", "to place, to put", "v", "pongo; posi; posto; porrò"),
-    ("compiere", "to accomplish; to turn (age)", "v", "compio; compiuto"),
-    ("sorridere", "to smile", "v", "sorrisi; sorriso"),
-    ("tacere", "to be silent", "v", "taccio, taci, tace; tacqui; taciuto"),
-    ("dipendere", "to depend", "v", "dipesi; dipeso"),
-    ("esistere", "to exist", "v", "esistito (uses essere)"),
-    ("libro", "book", "n", ""),
-    ("acquisto", "purchase", "n", ""),
-    ("viaggio", "trip, journey", "n", ""),
-    ("tavolo", "table", "n", ""),
-    ("letto", "bed", "n", ""),
-    ("cibo", "food", "n", ""),
-    ("pane", "bread", "n", ""),
-    ("vino", "wine", "n", ""),
-    ("carne", "meat", "n", ""),
-    ("frutto", "fruit (single)", "n", "frutta (f. collective); frutti (pl.)"),
-    ("pesce", "fish", "n", ""),
-    ("caffè", "coffee", "n", "invariable"),
-    ("macchina", "car; machine", "n", ""),
-    ("treno", "train", "n", ""),
-    ("aereo", "airplane", "n", ""),
-    ("chiesa", "church", "n", ""),
-    ("museo", "museum", "n", ""),
-    ("cinema", "cinema, movie theater", "n", "invariable"),
-    ("giornale", "newspaper", "n", ""),
-    ("telefono", "telephone", "n", ""),
-    ("lettera", "letter", "n", ""),
-    ("domanda", "question; application", "n", ""),
-    ("risposta", "answer, reply", "n", ""),
-    ("errore", "error, mistake", "n", ""),
-    ("bisogno", "need", "n", ""),
-    ("piacere", "pleasure", "n", ""),
-    ("paura", "fear", "n", ""),
-    ("rabbia", "anger, rage", "n", ""),
-    ("felicità", "happiness", "n", "invariable"),
-    ("tristezza", "sadness", "n", ""),
-    ("dolore", "pain; grief", "n", ""),
-    ("pace", "peace", "n", ""),
-    ("libertà", "freedom", "n", "invariable"),
-    ("legge", "law", "n", ""),
-    ("diritto", "right; law (as discipline)", "n", ""),
-    ("governo", "government", "n", ""),
-    ("stato", "state; status", "n", ""),
-    ("società", "society; company", "n", "invariable"),
-    ("gruppo", "group", "n", ""),
-    ("sistema", "system", "n", "sistemi (m. pl. — m. noun ending in -a)"),
-    ("gioco", "game, play", "n", "giochi (pl.)"),
-    ("foto", "photo", "n", "invariable (f.)"),
-    ("braccio", "arm", "n", "braccia (f. pl. — irregular)"),
-    ("dito", "finger", "n", "dita (f. pl. — irregular)"),
-    ("ginocchio", "knee", "n", "ginocchia (f. pl. — irregular)"),
-    ("labbro", "lip", "n", "labbra (f. pl. — irregular)"),
-    ("osso", "bone", "n", "ossa (f. pl. — irregular)"),
-    ("piede", "foot", "n", ""),
-    ("spalla", "shoulder", "n", ""),
-    ("sangue", "blood", "n", ""),
-    ("bianco", "white", "adj", "bianca, bianchi, bianche"),
-    ("nero", "black", "adj", "nera, neri, nere"),
-    ("rosso", "red", "adj", ""),
-    ("verde", "green", "adj", ""),
-    ("forte", "strong; loud", "adj", ""),
-    ("difficile", "difficult", "adj", ""),
-    ("facile", "easy", "adj", ""),
-    ("importante", "important", "adj", ""),
-    ("necessario", "necessary", "adj", "necessaria, necessari, necessarie"),
-    ("libero", "free", "adj", "libera, liberi, libere"),
-    ("pieno", "full", "adj", "piena, pieni, piene"),
-    ("vuoto", "empty", "adj", "vuota, vuoti, vuote"),
-    ("caldo", "hot, warm", "adj", "calda, caldi, calde"),
-    ("freddo", "cold", "adj", "fredda, freddi, fredde"),
-    ("dolce", "sweet; gentle", "adj/n", ""),
-    ("sicuro", "sure, safe", "adj", "sicura, sicuri, sicure"),
-    ("felice", "happy", "adj", ""),
-    ("triste", "sad", "adj", ""),
-    ("stanco", "tired", "adj", "stanca, stanchi, stanche"),
-    ("ricco", "rich", "adj", "ricca, ricchi, ricche"),
-    ("povero", "poor", "adj", ""),
+CARD_CSS = """
+.card {
+    font-family: Georgia, serif;
+    text-align: center;
+    background: #fafafa;
+    color: #222;
+    padding: 20px;
+    max-width: 480px;
+    margin: 0 auto;
+}
+.word {
+    font-size: 2.2em;
+    font-weight: bold;
+    margin-bottom: 4px;
+}
+.pos {
+    font-size: 0.85em;
+    color: #888;
+    font-style: italic;
+    margin-bottom: 12px;
+}
+hr {
+    border: none;
+    border-top: 1px solid #ddd;
+    margin: 14px 0;
+}
+.translation {
+    font-size: 1.5em;
+    margin-bottom: 14px;
+    color: #1a1a2e;
+}
+.badges {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-bottom: 14px;
+}
+.badge {
+    display: inline-block;
+    background: #e8e8e8;
+    color: #444;
+    border-radius: 12px;
+    padding: 3px 10px;
+    font-size: 0.78em;
+    font-family: monospace;
+}
+.footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.75em;
+    color: #aaa;
+    margin-top: 8px;
+}
+.tier-fondamentale { color: #b8860b; font-style: italic; }
+.tier-alto-uso     { color: #4169e1; font-style: italic; }
+.tier-alta-disp    { color: #888;    font-style: italic; }
+.dict-link { color: #aaa; text-decoration: none; }
+.dict-link:hover { text-decoration: underline; }
+"""
 
-    # --- 301-400: More useful words ---
-    ("mente", "mind", "n", ""),
-    ("anima", "soul", "n", ""),
-    ("senso", "sense; meaning; direction", "n", ""),
-    ("sogno", "dream", "n", ""),
-    ("speranza", "hope", "n", ""),
-    ("pensiero", "thought", "n", ""),
-    ("silenzio", "silence", "n", ""),
-    ("rumore", "noise", "n", ""),
-    ("colore", "color", "n", ""),
-    ("forma", "form, shape", "n", ""),
-    ("centro", "center", "n", ""),
-    ("fiore", "flower", "n", ""),
-    ("albero", "tree", "n", ""),
-    ("mare", "sea", "n", ""),
-    ("cielo", "sky; heaven", "n", ""),
-    ("sole", "sun", "n", ""),
-    ("luna", "moon", "n", ""),
-    ("stella", "star", "n", ""),
-    ("pioggia", "rain", "n", ""),
-    ("neve", "snow", "n", ""),
-    ("vento", "wind", "n", ""),
-    ("fuoco", "fire", "n", "fuochi (pl.)"),
-    ("montagna", "mountain", "n", ""),
-    ("fiume", "river", "n", ""),
-    ("lago", "lake", "n", "laghi (pl.)"),
-    ("isola", "island", "n", ""),
-    ("campo", "field", "n", ""),
-    ("bosco", "forest, woods", "n", "boschi (pl.)"),
-    ("giardino", "garden", "n", ""),
-    ("piazza", "square (town)", "n", ""),
-    ("ponte", "bridge", "n", ""),
-    ("chiesa", "church", "n", ""),
-    ("palazzo", "building; palace", "n", ""),
-    ("stanza", "room", "n", ""),
-    ("camera", "room; bedroom; chamber", "n", ""),
-    ("cucina", "kitchen; cooking/cuisine", "n", ""),
-    ("bagno", "bathroom; bath", "n", ""),
-    ("finestra", "window", "n", ""),
-    ("scala", "stairs; ladder; scale", "n", ""),
-    ("piano", "floor (story); plan; slowly", "n/adj/adv", ""),
-    ("medico", "doctor", "n", "medici (pl.)"),
-    ("maestro", "teacher; master", "n", "maestra (f.)"),
-    ("studente", "student", "n", "studentessa (f.)"),
-    ("scrittore", "writer", "n", "scrittrice (f.)"),
-    ("artista", "artist", "n", "artisti (m. pl.), artiste (f. pl.)"),
-    ("cantante", "singer", "n", ""),
-    ("soldato", "soldier", "n", ""),
-    ("re", "king", "n", "invariable"),
-    ("regina", "queen", "n", ""),
-    ("signore", "sir, gentleman, Mr.", "n", "signora (f.); signori (pl.)"),
-    ("moglie", "wife", "n", "mogli (pl.)"),
-    ("marito", "husband", "n", ""),
-    ("compagno", "companion; partner", "n", "compagna (f.)"),
-    ("vicino", "near, close; neighbor", "adj/n", "vicina (f.)"),
-    ("nemico", "enemy", "n/adj", "nemica (f.); nemici (m. pl.)"),
-    ("cane", "dog", "n", ""),
-    ("gatto", "cat", "n", "gatta (f.)"),
-    ("cavallo", "horse", "n", ""),
-    ("uccello", "bird", "n", ""),
-    ("pezzo", "piece", "n", ""),
-    ("mezzo", "half; means (of transport)", "n/adj", "mezza (f.)"),
-    ("posto", "place; seat", "n", ""),
-    ("caso", "case; chance", "n", ""),
-    ("risultato", "result", "n", ""),
-    ("effetto", "effect", "n", ""),
-    ("motivo", "reason, motive", "n", ""),
-    ("ragione", "reason; right (avere ragione)", "n", ""),
-    ("scelta", "choice", "n", ""),
-    ("accordo", "agreement (d'accordo = agreed)", "n", ""),
-    ("sviluppo", "development", "n", ""),
-    ("progetto", "project; plan", "n", ""),
-    ("interesse", "interest", "n", ""),
-    ("esperienza", "experience", "n", ""),
-    ("rapporto", "relationship; report", "n", ""),
-    ("occasione", "occasion; opportunity", "n", ""),
-    ("condizione", "condition", "n", ""),
-    ("situazione", "situation", "n", ""),
-    ("informazione", "information", "n", "informazioni (usually pl.)"),
-    ("notizia", "news (item)", "n", "notizie (pl.)"),
-    ("valore", "value", "n", ""),
-    ("differenza", "difference", "n", ""),
-    ("qualità", "quality", "n", "invariable"),
-    ("verità", "truth", "n", "invariable"),
-    ("realtà", "reality", "n", "invariable"),
-    ("coraggio", "courage", "n", ""),
-    ("successo", "success", "n", ""),
-    ("presenza", "presence", "n", ""),
-    ("attenzione", "attention", "n", ""),
-    ("memoria", "memory", "n", ""),
-    ("ricordo", "memory, souvenir", "n", ""),
-    ("passo", "step", "n", ""),
-    ("cammino", "path, walk", "n", ""),
-    ("destino", "destiny, fate", "n", ""),
-    ("futuro", "future", "n/adj", ""),
-    ("passato", "past", "n/adj", ""),
-    ("presente", "present", "n/adj", ""),
-    ("cattivo", "bad, naughty", "adj", "cattiva; peggiore (comparative); pessimo (superlative)"),
-    ("brutto", "ugly; bad", "adj", "brutta, brutti, brutte"),
-    ("dolce", "sweet; gentle", "adj/n", ""),
-    ("gentile", "kind, polite", "adj", ""),
+# ---------------------------------------------------------------------------
+# Note models
+# ---------------------------------------------------------------------------
 
-    # --- 401-500: Rounding out ---
-    ("caro", "dear; expensive", "adj", "cara, cari, care"),
-    ("stretto", "narrow; tight", "adj", "stretta, stretti, strette"),
-    ("largo", "wide", "adj", "larga, larghi, larghe"),
-    ("profondo", "deep", "adj", "profonda, profondi, profonde"),
-    ("leggero", "light (weight)", "adj", "leggera, leggeri, leggere"),
-    ("pesante", "heavy", "adj", ""),
-    ("veloce", "fast", "adj", ""),
-    ("lento", "slow", "adj", ""),
-    ("chiaro", "clear; light (color)", "adj", "chiara, chiari, chiare"),
-    ("scuro", "dark", "adj", "scura, scuri, scure"),
-    ("intero", "entire, whole", "adj", "intera, interi, intere"),
-    ("diverso", "different; various", "adj", "diversa, diversi, diverse"),
-    ("simile", "similar", "adj", ""),
-    ("comune", "common; municipal", "adj", ""),
-    ("normale", "normal", "adj", ""),
-    ("particolare", "particular, special", "adj", ""),
-    ("principale", "main, principal", "adj", ""),
-    ("generale", "general", "adj/n", ""),
-    ("pubblico", "public", "adj/n", "pubblica, pubblici, pubbliche"),
-    ("privato", "private", "adj", ""),
-    ("proprio", "own; really", "adj/adv", "propria, propri, proprie"),
-    ("vario", "various", "adj", "varia, vari, varie"),
-    ("pronto", "ready", "adj", "pronta, pronti, pronte"),
-    ("capace", "capable, able", "adj", ""),
-    ("cosciente", "aware, conscious", "adj", ""),
-    ("contento", "happy, content", "adj", "contenta, contenti, contente"),
-    ("preoccupato", "worried", "adj", "preoccupata"),
-    ("arrabbiato", "angry", "adj", "arrabbiata"),
-    ("sorpreso", "surprised", "adj", "sorpresa"),
-    ("strano", "strange, weird", "adj", "strana, strani, strane"),
-    ("semplice", "simple", "adj", ""),
-    ("complesso", "complex", "adj", "complessa"),
-    ("perfetto", "perfect", "adj", "perfetta"),
-    ("assurdo", "absurd", "adj", "assurda"),
-    ("incredibile", "incredible", "adj", ""),
-    ("impossibile", "impossible", "adj", ""),
-    ("naturale", "natural", "adj", ""),
-    ("umano", "human", "adj/n", "umana"),
-    ("politico", "political", "adj/n", "politica (f.); politici (m. pl.)"),
-    ("economico", "economic; cheap", "adj", "economica, economici, economiche"),
-    ("sociale", "social", "adj", ""),
-    ("culturale", "cultural", "adj", ""),
-    ("mangiata", "big meal", "n", ""),
-    ("pranzo", "lunch", "n", ""),
-    ("cena", "dinner", "n", ""),
-    ("colazione", "breakfast", "n", ""),
-    ("settimana", "week", "n", ""),
-    ("mese", "month", "n", ""),
-    ("stagione", "season", "n", ""),
-    ("estate", "summer", "n", ""),
-    ("inverno", "winter", "n", ""),
-    ("primavera", "spring", "n", ""),
-    ("autunno", "autumn, fall", "n", ""),
-    ("nascondere", "to hide", "v", "nascosi; nascosto"),
-    ("distruggere", "to destroy", "v", "distrussi; distrutto"),
-    ("coprire", "to cover", "v", "coperto"),
-    ("scoprire", "to discover", "v", "scoperto"),
-    ("soffrire", "to suffer", "v", "sofferto"),
-    ("offrire", "to offer", "v", "offerto"),
-    ("riuscire", "to succeed, to manage to", "v", "riesco, riesci, riesce, riescono"),
-    ("occupare", "to occupy", "v", ""),
-    ("ottenere", "to obtain", "v", "ottengo; ottenni; ottenuto; otterrò"),
-    ("sostenere", "to support; to maintain", "v", "sostengo; sostenni; sostenuto; sosterrò"),
-    ("apparire", "to appear", "v", "appaio; apparvi/apparsi; apparso"),
-    ("scomparire", "to disappear", "v", "scompaio; scomparvi; scomparso"),
-    ("esprimere", "to express", "v", "espressi; espresso"),
-    ("colpire", "to hit, to strike", "v", "colpisco (-isc- pattern)"),
-    ("difendere", "to defend", "v", "difesi; difeso"),
-    ("distinguere", "to distinguish", "v", "distinsi; distinto"),
-    ("fingere", "to pretend", "v", "finsi; finto"),
-    ("giungere", "to arrive, to reach", "v", "giunsi; giunto"),
-    ("convincere", "to convince", "v", "convinsi; convinto"),
-    ("assumere", "to hire; to assume", "v", "assunsi; assunto"),
-    ("piuttosto", "rather", "adv", ""),
-    ("almeno", "at least", "adv", ""),
-    ("appena", "just, barely; as soon as", "adv/conj", ""),
-    ("davvero", "really, truly", "adv", ""),
-    ("insieme", "together", "adv", ""),
-    ("intorno", "around", "adv/prep", ""),
-    ("adesso", "now", "adv", ""),
-    ("subito", "immediately", "adv", ""),
-    ("appunto", "exactly, precisely", "adv", ""),
-    ("infine", "finally", "adv", ""),
-    ("magari", "maybe; if only; I wish", "adv/interj", ""),
-    ("eppure", "and yet", "conj", ""),
-    ("dunque", "so, therefore", "conj", ""),
-    ("infatti", "in fact, indeed", "adv", ""),
-    ("comunque", "anyway, however", "adv/conj", ""),
-    ("niente", "nothing", "pron", "nulla (variant)"),
-    ("qualcosa", "something", "pron", ""),
-    ("qualcuno", "someone", "pron", "qualcuna (f.)"),
-    ("nessuno", "no one, nobody", "pron/adj", "nessuna (f.)"),
-    ("ciascuno", "each one, every", "pron/adj", "ciascuna (f.)"),
-    ("proprio", "own; really, exactly", "adj/adv", "propria, propri, proprie"),
-    ("cui", "whom, which (relative)", "pron", ""),
-    ("ci", "us; there; ourselves", "pron/adv", ""),
-    ("ne", "of it, about it, some", "pron", ""),
-    ("ecco", "here is, there is", "adv", ""),
-]
+ITALIAN_MODEL = genanki.Model(
+    MODEL_ID,
+    "Italian Vocabulary",
+    fields=[
+        {"name": "Italian"},
+        {"name": "English"},
+        {"name": "PartOfSpeech"},
+        {"name": "ExtraInfo"},    # pre-rendered HTML badge spans
+        {"name": "Tier"},
+        {"name": "TierClass"},   # CSS class name for tier colour
+        {"name": "DictionaryLink"},
+    ],
+    templates=[
+        {
+            "name": "Italian → English",
+            "qfmt": """\
+<div class="card">
+  <div class="word">{{Italian}}</div>
+  <div class="pos">{{PartOfSpeech}}</div>
+</div>""",
+            "afmt": """\
+<div class="card">
+  <div class="word">{{Italian}}</div>
+  <div class="pos">{{PartOfSpeech}}</div>
+  <hr>
+  <div class="translation">{{English}}</div>
+  {{#ExtraInfo}}<div class="badges">{{ExtraInfo}}</div>{{/ExtraInfo}}
+  <div class="footer">
+    <span class="{{TierClass}}">{{Tier}}</span>
+    {{#DictionaryLink}}<a class="dict-link" href="{{DictionaryLink}}">Dictionary ↗</a>{{/DictionaryLink}}
+  </div>
+</div>""",
+        }
+    ],
+    css=CARD_CSS,
+)
 
-# Remove duplicate correre entry
-seen = set()
-deduped = []
-for w in words:
-    if w[0] not in seen:
-        seen.add(w[0])
-        deduped.append(w)
+REF_MODEL = genanki.Model(
+    REF_MODEL_ID,
+    "Italian Vocab Reference",
+    fields=[{"name": "Front"}, {"name": "Back"}],
+    templates=[
+        {
+            "name": "Card 1",
+            "qfmt": "<div style='font-family:Georgia;font-size:1.3em;font-weight:bold;text-align:center;padding:16px'>{{Front}}</div>",
+            "afmt": "{{FrontSide}}<hr>{{Back}}",
+        }
+    ],
+    css=CARD_CSS,
+)
+
+# ---------------------------------------------------------------------------
+# Reference card content
+# ---------------------------------------------------------------------------
+
+REFERENCE_BACK = """
+<div style="font-family:Georgia; font-size:0.9em; text-align:left; padding:10px">
+
+<h3 style="margin-top:0">Parts of Speech (Parti del discorso)</h3>
+<table style="border-collapse:collapse; width:100%">
+  <tr><td style="padding:3px 10px"><b>s.m.</b></td><td>noun, masculine</td></tr>
+  <tr><td style="padding:3px 10px"><b>s.f.</b></td><td>noun, feminine</td></tr>
+  <tr><td style="padding:3px 10px"><b>s.m.inv. / s.f.inv.</b></td><td>invariable noun (plural same as singular)</td></tr>
+  <tr><td style="padding:3px 10px"><b>v.tr.</b></td><td>transitive verb</td></tr>
+  <tr><td style="padding:3px 10px"><b>v.intr.</b></td><td>intransitive verb</td></tr>
+  <tr><td style="padding:3px 10px"><b>v.pronom.</b></td><td>pronominal verb (reflexive / reciprocal)</td></tr>
+  <tr><td style="padding:3px 10px"><b>agg.</b></td><td>adjective (aggettivo)</td></tr>
+  <tr><td style="padding:3px 10px"><b>avv.</b></td><td>adverb (avverbio)</td></tr>
+  <tr><td style="padding:3px 10px"><b>prep.</b></td><td>preposition</td></tr>
+  <tr><td style="padding:3px 10px"><b>cong.</b></td><td>conjunction (congiunzione)</td></tr>
+  <tr><td style="padding:3px 10px"><b>pron.</b></td><td>pronoun</td></tr>
+  <tr><td style="padding:3px 10px"><b>art.</b></td><td>article</td></tr>
+  <tr><td style="padding:3px 10px"><b>inter.</b></td><td>interjection (interiezione)</td></tr>
+  <tr><td style="padding:3px 10px"><b>num.</b></td><td>numeral</td></tr>
+  <tr><td style="padding:3px 10px"><b>p.pass.</b></td><td>past participle (participio passato)</td></tr>
+  <tr><td style="padding:3px 10px"><b>p.pres.</b></td><td>present participle (participio presente)</td></tr>
+</table>
+
+<h3>Extra Info badges</h3>
+<table style="border-collapse:collapse; width:100%">
+  <tr><td style="padding:3px 10px"><b>Irr PP: …</b></td><td>Irregular past participle (Participio Passato Irregolare)</td></tr>
+  <tr><td style="padding:3px 10px"><b>Aus: Essere</b></td><td>Verb takes <i>essere</i> as auxiliary in compound tenses</td></tr>
+  <tr><td style="padding:3px 10px"><b>finire "isc" conjugation</b></td><td>Verb inserts -isc- in present tense (io/tu/lui/loro forms)</td></tr>
+  <tr><td style="padding:3px 10px"><b>+ a/di + inf.</b></td><td>Verb requires this preposition before a following infinitive</td></tr>
+</table>
+
+<h3>Frequency Tiers (Tipo)</h3>
+<table style="border-collapse:collapse; width:100%">
+  <tr><td style="padding:3px 10px; color:#b8860b"><b>Fondamentale</b></td><td>~2,000 words — covers ~90% of everyday Italian</td></tr>
+  <tr><td style="padding:3px 10px; color:#4169e1"><b>Alto Uso</b></td><td>~3,000 words — next most frequent tier</td></tr>
+  <tr><td style="padding:3px 10px; color:#888"><b>Alta Disponibilità</b></td><td>~2,200 words — widely known to native speakers</td></tr>
+</table>
+
+</div>
+"""
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def make_extra_info_html(row: pd.Series) -> str:
+    """Build ExtraInfo as a string of HTML badge <span> elements."""
+    parts = []
+    if row["Participio Passato Irregolare"]:
+        parts.append(row["Participio Passato Irregolare"])
+    if row["Aus."]:
+        parts.append(f"Aus: {row['Aus.']}")
+    if row["Special Note"]:
+        parts.append(row["Special Note"])
+    if row["Prep. Before Next Infinitive"]:
+        parts.append(f"+ {row['Prep. Before Next Infinitive']} + inf.")
+    return "".join(f'<span class="badge">{p}</span>' for p in parts)
+
+
+def tier_class(tier: str) -> str:
+    return {
+        "Fondamentale":       "tier-fondamentale",
+        "Alto Uso":           "tier-alto-uso",
+        "Alta Disponibilità": "tier-alta-disp",
+    }.get(tier, "")
+
+
+def tier_tag(tier: str) -> str:
+    return {
+        "Fondamentale":       "tier::fondamentale",
+        "Alto Uso":           "tier::alto_uso",
+        "Alta Disponibilità": "tier::alta_disponibilita",
+    }.get(tier, "")
+
+
+def pos_tag(pos: str) -> str:
+    if "v." in pos:
+        return "pos::verb"
+    if "s." in pos:
+        return "pos::noun"
+    if "agg." in pos:
+        return "pos::adjective"
+    if "avv." in pos:
+        return "pos::adverb"
+    if "prep." in pos:
+        return "pos::preposition"
+    return ""
+
+
+def group_tag(group: str) -> str:
+    if not group:
+        return ""
+    slug = re.sub(r"\s+", "_", group.strip().lower())
+    return f"group::{slug}"
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    df = pd.read_csv(CSV_PATH, encoding="utf-8", keep_default_na=False)
+
+    if os.path.exists(TRANS_PATH):
+        with open(TRANS_PATH, encoding="utf-8") as f:
+            translations: dict[str, str] = json.load(f)
     else:
-        # keep the first occurrence
-        pass
+        translations = {}
 
-# Also remove duplicate chiesa and dolce
-final_words = []
-seen2 = set()
-for w in deduped:
-    key = w[0]
-    if key not in seen2:
-        seen2.add(key)
-        final_words.append(w)
+    deck = genanki.Deck(DECK_ID, "Italian Vocabulary :: Nuovo Vocabolario di Base")
 
-words = final_words
+    # Reference card (pinned at top via sort field ordering)
+    deck.add_note(genanki.Note(
+        model=REF_MODEL,
+        fields=["Abbreviation Reference", REFERENCE_BACK],
+        tags=["reference"],
+    ))
 
-# Write TSV for Anki import
-output_path = "/mnt/user-data/outputs/italian_vocab_batch1.txt"
-os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    written = 0
+    skipped = 0
 
-with open(output_path, "w", encoding="utf-8") as f:
-    # Anki expects no header by default, but we can add a comment line
-    # that Anki will skip. Or we can add tags.
-    # Format: Front\tBack
-    # Front = Italian word
-    # Back = English | POS | Irregular forms (if any)
-    
-    for rank, (italian, english, pos, irregular) in enumerate(words, 1):
-        # Build the back of the card
-        back_parts = [english, f"({pos})"]
-        if irregular:
-            back_parts.append(f"⚠ {irregular}")
-        
-        back = "<br>".join(back_parts)
-        
-        # Write as TSV: front<tab>back<tab>tags
-        tag = f"italian::freq::batch1 italian::rank::{rank:04d}"
-        f.write(f"{italian}\t{back}\t{tag}\n")
+    for _, row in df.iterrows():
+        row_key = str(int(row["Row"]))
+        english = translations.get(row_key, "")
+        if not english:
+            skipped += 1
+            continue
 
-print(f"✅ Generated {len(words)} cards → {output_path}")
-print(f"   Format: Italian <tab> English + POS + Irregulars <tab> Tags")
-print(f"\nTo import into Anki:")
-print(f"  1. Open Anki → File → Import")
-print(f"  2. Select the .txt file")
-print(f"  3. Set separator to 'Tab'")
-print(f"  4. Map fields: Field 1 = Front, Field 2 = Back, Field 3 = Tags")
-print(f"  5. Import!")
+        tags = []
+        for fn in (tier_tag(row["Tipo"]), pos_tag(row["Parti del discorso"]), group_tag(row["Group"])):
+            if fn:
+                tags.append(fn)
+
+        deck.add_note(genanki.Note(
+            model=ITALIAN_MODEL,
+            guid=genanki.guid_for(row_key),  # stable unique ID per row
+            fields=[
+                row["Parola"],
+                english,
+                row["Parti del discorso"],
+                make_extra_info_html(row),
+                row["Tipo"],
+                tier_class(row["Tipo"]),
+                row["Dizionario"],
+            ],
+            tags=tags,
+        ))
+        written += 1
+
+    genanki.Package(deck).write_to_file(OUTPUT)
+
+    print(f"Loaded {len(translations)} translations")
+    print(f"Wrote   {written} cards -> {os.path.relpath(OUTPUT)}")
+    print(f"Skipped {skipped} rows (no translation yet)")
+
+
+if __name__ == "__main__":
+    main()
