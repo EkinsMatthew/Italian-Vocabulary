@@ -5,4 +5,18 @@ requires-python = ">=3.14"
 dependencies = [
     "genanki>=0.13.1",
     "pandas>=3.0.1",
+    "anki-tools",
+]
+
+[tool.uv.workspace]
+members = [
+    "lib/Anki-Tools",
+]
+
+[tool.uv.sources]
+anki-tools = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
 ]

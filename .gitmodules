@@ -1,0 +1,3 @@
+[submodule "lib/Anki-Tools"]
+	path = lib/Anki-Tools
+	url = https://github.com/EkinsMatthew/Anki-Tools
